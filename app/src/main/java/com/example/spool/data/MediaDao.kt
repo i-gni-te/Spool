@@ -5,6 +5,8 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 
 data class ArtistCount(val name: String, val total: Int)
 
@@ -156,5 +158,92 @@ interface MediaDao {
 
     @Query("DELETE FROM name_overrides WHERE uri IN (:uris)")
     suspend fun deleteNameOverrides(uris: List<String>)
+
+    // ----- Play history and clean-up notes -----
+
+    @Insert
+    suspend fun addPlayEvent(event: PlayEvent)
+
+    @Query("SELECT COUNT(*) FROM play_events WHERE uri = :uri AND playedAt >= :since")
+    suspend fun playsSince(uri: String, since: Long): Int
+
+    @Query("SELECT uri, COUNT(*) AS plays FROM play_events WHERE playedAt >= :since GROUP BY uri")
+    suspend fun playCountsSince(since: Long): List<UriCount>
+
+    @Query("DELETE FROM play_events WHERE playedAt < :before")
+    suspend fun pruneEvents(before: Long)
+
+    @Query("DELETE FROM play_events WHERE uri IN (:uris)")
+    suspend fun deleteEventsFor(uris: List<String>)
+
+    @Query("SELECT * FROM song_habits WHERE uri = :uri LIMIT 1")
+    suspend fun habit(uri: String): SongHabit?
+
+    @Query("SELECT * FROM song_habits")
+    suspend fun allHabits(): List<SongHabit>
+
+    @Upsert
+    suspend fun putHabit(habit: SongHabit)
+
+    @Query("DELETE FROM song_habits WHERE uri IN (:uris)")
+    suspend fun deleteHabits(uris: List<String>)
+
+    @Query("SELECT COUNT(*) FROM favorites WHERE uri = :uri")
+    suspend fun favoriteCount(uri: String): Int
+
+    // ----- Playlists -----
+
+    @Query(
+        """SELECT p.id AS id, p.name AS name, COUNT(i.uri) AS songCount,
+       (SELECT uri FROM playlist_items WHERE playlistId = p.id ORDER BY position LIMIT 1) AS coverUri
+       FROM playlists p LEFT JOIN playlist_items i ON i.playlistId = p.id
+       GROUP BY p.id ORDER BY p.name COLLATE NOCASE"""
+    )
+    fun playlistsWithCount(): Flow<List<PlaylistSummary>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :id ORDER BY position")
+    fun playlistItems(id: Long): Flow<List<PlaylistItem>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :id ORDER BY position")
+    suspend fun playlistItemsOnce(id: Long): List<PlaylistItem>
+
+    @Query("SELECT playlistId FROM playlist_items WHERE uri = :uri")
+    fun playlistIdsFor(uri: String): Flow<List<Long>>
+
+    @Query("SELECT DISTINCT uri FROM playlist_items")
+    suspend fun playlistMemberUris(): List<String>
+
+    @Query("SELECT COUNT(*) FROM playlist_items WHERE uri = :uri")
+    suspend fun playlistCountFor(uri: String): Int
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_items WHERE playlistId = :id")
+    suspend fun maxPosition(id: Long): Int
+
+    @Insert
+    suspend fun insertPlaylist(playlist: Playlist): Long
+
+    @Query("UPDATE playlists SET name = :name, updatedAt = :now WHERE id = :id")
+    suspend fun renamePlaylist(id: Long, name: String, now: Long)
+
+    @Query("UPDATE playlists SET updatedAt = :now WHERE id = :id")
+    suspend fun touchPlaylist(id: Long, now: Long)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :id")
+    suspend fun deletePlaylistItems(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addPlaylistItem(item: PlaylistItem)
+
+    @Upsert
+    suspend fun putPlaylistItems(items: List<PlaylistItem>)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :id AND uri = :uri")
+    suspend fun removePlaylistItem(id: Long, uri: String)
+
+    @Query("DELETE FROM playlist_items WHERE uri IN (:uris)")
+    suspend fun deletePlaylistItemsFor(uris: List<String>)
 
 }

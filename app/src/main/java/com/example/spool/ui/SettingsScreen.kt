@@ -57,11 +57,15 @@ private val LICENCES = listOf(
 )
 
 @Composable
-fun SettingsScreen(vm: MusicViewModel,
-                   modifier: Modifier = Modifier,
-                   onOpenDuplicates:()-> Unit = {}) {
+fun SettingsScreen(
+    vm: MusicViewModel,
+    modifier: Modifier = Modifier,
+    onOpenDuplicates: () -> Unit = {},
+    onOpenCleanup: () -> Unit = {}
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
+    val cleanup by vm.cleanup.collectAsState()
     val shortsFill by vm.shortsFill.collectAsState()
     val scanning by vm.scanning.collectAsState()
     val songs by vm.songs.collectAsState()
@@ -187,6 +191,25 @@ fun SettingsScreen(vm: MusicViewModel,
                 "Find duplicate files",
                 "Songs and videos stored more than once"
             ) { onOpenDuplicates() }
+        }
+        item {
+            SwitchRow(
+                "Smart clean-up",
+                "Hearts songs you play a lot, lists songs you skip for deletion after 30 days, and " +
+                        "suggests rarely played ones to review. Nothing is deleted without your approval",
+                settings.cleanupSuggestions
+            ) { v -> vm.updateSettings { it.copy(cleanupSuggestions = v) } }
+        }
+        item {
+            val due = cleanup.dueCount(System.currentTimeMillis())
+            ActionRow(
+                "Clean up library",
+                if (cleanup.skipped.isEmpty() && cleanup.rare.isEmpty()) {
+                    "Skipped and rarely played songs"
+                } else {
+                    "${cleanup.skipped.size} skipped ($due due) · ${cleanup.rare.size} to review"
+                }
+            ) { onOpenCleanup() }
         }
 
         item { SectionTitle("Appearance") }

@@ -49,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.spool.domain.Habits
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -162,7 +163,7 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
-        val player = QueuePlayer(exoPlayer, onNext = ::playNext, onPrevious = ::playPrevious)
+        val player = QueuePlayer(exoPlayer, onNext = ::onUserNext, onPrevious = ::playPrevious)
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(SessionCallback())
             .build()
@@ -203,6 +204,23 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    /** The user pressed Next (in the app, the notification, a headset or the widget). */
+    private fun onUserNext() {
+        noteSkip()
+        playNext()
+    }
+
+    /** An early Next on a song puts it on the to-delete list. */
+    private fun noteSkip() {
+        val current = queue?.current ?: return
+        if (feedMode || current.isVideo || current.kind != MediaClassifier.SONG) return
+        if (!Prefs.settings(this).cleanupSuggestions) return
+        if (!Habits.isEarlySkip(exoPlayer.currentPosition, current.durationMs)) return
+        scope.launch(Dispatchers.IO) {
+            (application as MusicApp).repository.recordSkip(current.uri)
+        }
     }
 
     private fun startBackgroundLoops() {
@@ -294,7 +312,15 @@ class PlaybackService : MediaSessionService() {
         if (listenedMs >= needed) {
             countedUri = uri
             scope.launch(Dispatchers.IO) {
-                (application as MusicApp).repository.recordPlay(uri)
+                val repo = (application as MusicApp).repository
+                repo.recordPlay(uri)
+                // Songs played on repeat, or often, are hearted automatically
+                if (Prefs.settings(this@PlaybackService).cleanupSuggestions) {
+                    val title = repo.autoFavoriteIfHabit(uri)
+                    if (title != null) {
+                        withContext(Dispatchers.Main) { toast("♥ Added “$title” to favorites") }
+                    }
+                }
             }
         }
     }
@@ -690,13 +716,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** Builds a new queue from a search and starts playing. */
+    /** Builds a new queue from a search and starts playing. */
     private suspend fun startQuery(
         query: String,
         startUri: String?,
         playScope: PlayScope,
         artistKey: String?,
         sort: SongSort = SongSort.AZ,
-        folder: String? = null
+        folder: String? = null,
+        playlistId: Long? = null
     ): StartResult {
         feedMode = false
         badPreloads.clear()
@@ -715,11 +743,18 @@ class PlaybackService : MediaSessionService() {
             val favorites = repo.favoriteUris()
             results = results.filter { it.uri in favorites }
         }
+        // A playlist plays only its own songs, in the order the user arranged them
+        var order: Comparator<MediaItemEntity>? = null
+        if (playlistId != null) {
+            val position = HashMap<String, Int>()
+            repo.playlistUris(playlistId).forEachIndexed { i, uri -> position[uri] = i }
+            results = results.filter { it.uri in position }
+            order = compareBy<MediaItemEntity> { position[it.uri] ?: Int.MAX_VALUE }
+        }
 
         val first = startUri?.let { uri -> results.firstOrNull { it.uri == uri } }
         val plan = QueueFilter.plan(results, playScope, first)
         var pool = plan.pool
-        var order: Comparator<MediaItemEntity>? = null
 
         // An episode queues its whole show, in season and episode order
         if (first != null && first.kind == MediaClassifier.SHOW) {
@@ -964,7 +999,8 @@ class PlaybackService : MediaSessionService() {
                         sort = runCatching {
                             SongSort.valueOf(args.getString(KEY_SORT).orEmpty())
                         }.getOrDefault(SongSort.AZ),
-                        folder = args.getString(KEY_FOLDER)
+                        folder = args.getString(KEY_FOLDER),
+                        playlistId = args.getLong(KEY_PLAYLIST, -1L).takeIf { it >= 0L }
                     )
                     future.set(
                         SessionResult(
@@ -1050,6 +1086,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_ENQUEUE = "com.example.spool.ENQUEUE"
         const val ACTION_REFRESH_SUBTITLE = "com.example.spool.REFRESH_SUBTITLE"
         const val KEY_QUERY = "query"
+        const val KEY_PLAYLIST = "playlist_id"
         // Fade between songs
         private var fadeInPending = false
         private var sleepFading = false

@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 
 /** The palette in use. Changing it redraws every screen that reads one of the colours below. */
 object Palette {
-    var current by mutableStateOf(CuePalettes.CUE_DARK)
+    var current by mutableStateOf(CuePalettes.MIDNIGHT_DARK)
 }
 
 // The names the screens already use. They now follow the chosen style and mode.

@@ -110,6 +110,7 @@ object Prefs {
             fadeSeconds = p.getInt(FADE_SECONDS, d.fadeSeconds)
                 .takeIf { it in AppSettings.FADE_CHOICES } ?: d.fadeSeconds,
             autoHideMini = p.getBoolean(AUTO_HIDE_MINI, d.autoHideMini),
+            cleanupSuggestions = p.getBoolean(CLEANUP_SUGGESTIONS, d.cleanupSuggestions),
             showNew = p.getBoolean(SHOW_NEW, d.showNew),
             newDays = p.getInt(NEW_DAYS, d.newDays)
                 .takeIf { it in AppSettings.NEW_DAY_CHOICES } ?: d.newDays,
@@ -133,6 +134,7 @@ object Prefs {
             .putBoolean(GAPLESS, s.gapless)
             .putInt(FADE_SECONDS, s.fadeSeconds)
             .putBoolean(AUTO_HIDE_MINI, s.autoHideMini)
+            .putBoolean(CLEANUP_SUGGESTIONS, s.cleanupSuggestions)
             .putBoolean(SHOW_NEW, s.showNew)
             .putInt(NEW_DAYS, s.newDays)
             .putBoolean(ANIMATED_BACKGROUND, s.animatedBackground)
@@ -187,6 +189,8 @@ object Prefs {
     private const val EQ_ENABLED = "eq_enabled"
     private const val EQ_LEVELS = "eq_levels"
     private const val EQ_BASS = "eq_bass"
+    private const val CLEANUP_SUGGESTIONS = "cleanup_suggestions"
+    private const val TRACKING_SINCE = "tracking_since"
 
     fun eqSettings(context: Context): EqSettings {
         val p = prefs(context)
@@ -205,6 +209,31 @@ object Prefs {
             .putString(EQ_LEVELS, s.bandLevels.joinToString(","))
             .putInt(EQ_BASS, s.bassStrength)
             .apply()
+    }
+
+    /** When Cue started watching plays and skips. Suggestions to review start 60 days after this. */
+    fun trackingSince(context: Context): Long {
+        val p = prefs(context)
+        val saved = p.getLong(TRACKING_SINCE, 0L)
+        if (saved > 0L) return saved
+        val now = System.currentTimeMillis()
+        p.edit().putLong(TRACKING_SINCE, now).apply()
+        return now
+    }
+    private const val SONGS_VIEW = "songs_view"
+
+    fun songsView(context: Context): SongsView {
+        val p = prefs(context)
+        val saved = p.getString(SONGS_VIEW, null)
+        if (saved != null) {
+            return runCatching { SongsView.valueOf(saved) }.getOrDefault(SongsView.ALL)
+        }
+        // Before playlists existed, the choice was only "folders or not"
+        return if (p.getBoolean(SONGS_AS_FOLDERS, false)) SongsView.FOLDERS else SongsView.ALL
+    }
+
+    fun setSongsView(context: Context, view: SongsView) {
+        prefs(context).edit().putString(SONGS_VIEW, view.name).apply()
     }
 
 

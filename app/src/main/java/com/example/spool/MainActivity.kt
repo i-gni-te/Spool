@@ -83,6 +83,7 @@ import com.example.spool.player.PlayerState
 import com.example.spool.ui.SystemBarIcons
 import com.example.spool.ui.theme.Palette
 import com.example.spool.ui.ConversionDialog
+import com.example.spool.ui.CleanupScreen
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MusicViewModel by viewModels()
@@ -320,6 +321,7 @@ fun SpoolRoot(
     var shortsOpen by rememberSaveable { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(false) }
     var duplicatesOpen by rememberSaveable { mutableStateOf(false) }
+    var cleanupOpen by rememberSaveable { mutableStateOf(false) }
     var videoLocked by rememberSaveable { mutableStateOf(false) }
 
     // Cue crashed last time: offer to send the report
@@ -548,20 +550,31 @@ fun SpoolRoot(
                             )
                         }
                     }
-                    SpoolNavBar(selected = destination, onSelect = { destination = it })
+                    SpoolNavBar(selected = destination, onSelect = { cleanupOpen = false; destination = it })
                 }
             }
         ) { padding ->
             val content = Modifier.padding(padding).nestedScroll(scrollConnection)
-            when (destination) {
-                Destination.SONGS -> SongsScreen(vm, content)
-                Destination.VIDEOS -> VideosScreen(vm, content)
-                Destination.SETTINGS ->
-                    if (duplicatesOpen) {
-                        DuplicatesScreen(vm, onBack = { duplicatesOpen = false }, modifier = content)
-                    } else {
-                        SettingsScreen(vm, content, onOpenDuplicates = { duplicatesOpen = true })
-                    }}
+            if (cleanupOpen) {
+                CleanupScreen(vm, onBack = { cleanupOpen = false }, modifier = content)
+            } else {
+                when (destination) {
+                    Destination.SONGS ->
+                        SongsScreen(vm, content, onOpenCleanup = { cleanupOpen = true })
+                    Destination.VIDEOS -> VideosScreen(vm, content)
+                    Destination.SETTINGS ->
+                        if (duplicatesOpen) {
+                            DuplicatesScreen(vm, onBack = { duplicatesOpen = false }, modifier = content)
+                        } else {
+                            SettingsScreen(
+                                vm,
+                                content,
+                                onOpenDuplicates = { duplicatesOpen = true },
+                                onOpenCleanup = { cleanupOpen = true }
+                            )
+                        }
+                }
+            }
         }
     }
 }

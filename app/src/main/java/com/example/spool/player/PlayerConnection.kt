@@ -71,6 +71,7 @@ class PlayerConnection(context: Context) {
     /** Callback: items queued (0 = none, -1 = not connected yet) and whether the first is a video. */
     /** Callback: items queued (0 = none, -1 = not connected yet) and whether the first is a video. */
     /** Callback: items queued (0 = none, -1 = not connected yet) and whether the first is a video. */
+    /** Callback: items queued (0 = none, -1 = not connected yet) and whether the first is a video. */
     fun playQuery(
         query: String,
         startUri: String?,
@@ -78,6 +79,7 @@ class PlayerConnection(context: Context) {
         artistKey: String? = null,
         sort: SongSort = SongSort.AZ,
         folder: String? = null,
+        playlistId: Long? = null,
         onResult: (count: Int, startedVideo: Boolean) -> Unit
     ) {
         val c = controller
@@ -92,6 +94,7 @@ class PlayerConnection(context: Context) {
             if (artistKey != null) putString(PlaybackService.KEY_ARTIST, artistKey)
             putString(PlaybackService.KEY_SORT, sort.name)
             if (folder != null) putString(PlaybackService.KEY_FOLDER, folder)
+            if (playlistId != null) putLong(PlaybackService.KEY_PLAYLIST, playlistId)
         }
         val result = c.sendCustomCommand(
             SessionCommand(PlaybackService.ACTION_PLAY_QUERY, Bundle.EMPTY),
@@ -105,7 +108,6 @@ class PlayerConnection(context: Context) {
             )
         }, mainExecutor)
     }
-
     fun play() {
         controller?.play()
     }

@@ -3,7 +3,7 @@ package com.example.spool.data
 /** Where "Report a problem" sends the report. */
 enum class ReportVia { GITHUB, SHARE }
 
-/** The look of the app. Used by the theme (coming next); stored here so settings stay in one place. */
+/** The look of the app. */
 enum class ThemeStyle { CUE, OCEAN, MIDNIGHT, DYNAMIC }
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
@@ -17,11 +17,12 @@ data class AppSettings(
     val gapless: Boolean = true,
     val fadeSeconds: Int = 0,
     val autoHideMini: Boolean = true,
+    val cleanupSuggestions: Boolean = true,
     val showNew: Boolean = true,
     val newDays: Int = 7,
     val animatedBackground: Boolean = true,
     val reportVia: ReportVia = ReportVia.GITHUB,
-    val themeStyle: ThemeStyle = ThemeStyle.CUE,
+    val themeStyle: ThemeStyle = ThemeStyle.MIDNIGHT,
     val themeMode: ThemeMode = ThemeMode.DARK
 ) {
     companion object {

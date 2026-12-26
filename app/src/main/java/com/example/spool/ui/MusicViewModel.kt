@@ -70,6 +70,11 @@ import com.example.spool.data.TextNormalizer
 import com.example.spool.data.MiniItem
 import com.example.spool.data.AudioConverter
 import com.example.spool.data.ConversionResult
+import com.example.spool.domain.CleanupState
+import com.example.spool.data.PlaylistItem
+import com.example.spool.data.PlaylistSummary
+import com.example.spool.domain.PlaylistOrder
+import kotlinx.coroutines.flow.Flow
 
 /** A file change that needs the user's permission, shown by the system as a dialog. */
 sealed interface FileRequest {
@@ -132,6 +137,80 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     private val _conversion = MutableStateFlow<ConversionState>(ConversionState.Idle)
     val conversion: StateFlow<ConversionState> = _conversion.asStateFlow()
     private var conversionJob: Job? = null
+
+    // ----- Playlists -----
+
+    val playlists: StateFlow<List<PlaylistSummary>> = repo.playlists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _shownPlaylist = MutableStateFlow<Long?>(null)
+
+    /** The songs of the playlist that is open, in the user's order. */
+    val playlistSongs: StateFlow<List<MediaItemEntity>> = _shownPlaylist
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList<PlaylistItem>()) else repo.playlistItems(id)
+        }
+        .map { items ->
+            val byUri = repo.byUris(items.map { it.uri }).associateBy { it.uri }
+            items.mapNotNull { byUri[it.uri] }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Every song A–Z, whatever is typed in the search box. The song picker uses this. */
+    val allSongs: StateFlow<List<MediaItemEntity>> = repo.search("")
+        .map { list ->
+            list.filter { it.kind == MediaClassifier.SONG }.sortedWith(MediaOrder.byName)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun showPlaylist(id: Long?) {
+        _shownPlaylist.value = id
+    }
+
+    fun playlistsContaining(uri: String): Flow<List<Long>> = repo.playlistIdsFor(uri)
+
+    /** Makes a playlist, and puts [alsoAdd] in it if given. */
+    fun createPlaylist(name: String, alsoAdd: String? = null) {
+        val clean = PlaylistOrder.cleanName(name)
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val id = repo.createPlaylist(clean)
+            if (alsoAdd != null) repo.addToPlaylist(id, listOf(alsoAdd))
+            refreshCleanup()
+        }
+    }
+
+    fun renamePlaylist(id: Long, name: String) {
+        viewModelScope.launch { repo.renamePlaylist(id, name) }
+    }
+
+    fun deletePlaylist(id: Long) {
+        viewModelScope.launch {
+            repo.deletePlaylist(id)
+            refreshCleanup()
+        }
+    }
+
+    fun addToPlaylist(id: Long, uris: List<String>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            repo.addToPlaylist(id, uris)
+            refreshCleanup()
+        }
+    }
+
+    fun removeFromPlaylist(id: Long, uri: String) {
+        viewModelScope.launch {
+            repo.removeFromPlaylist(id, uri)
+            refreshCleanup()
+        }
+    }
+
+    fun moveInPlaylist(id: Long, uri: String, delta: Int) {
+        viewModelScope.launch { repo.moveInPlaylist(id, uri, delta) }
+    }
 
     /** From the ⋮ menu: ask before converting. */
     fun askConvert(item: MediaItemEntity) {
@@ -467,18 +546,29 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
      * and Enter-to-play have no item and switch shuffle on. [sort] and [folder] are what the
      * user is looking at, so the queue matches the screen.
      */
+    /**
+     * A tapped item ([startUri]) plays in order, so shuffle switches off. The shuffle buttons
+     * and Enter-to-play have no item and switch shuffle on. [sort], [folder] and [playlistId] are
+     * what the user is looking at, so the queue matches the screen.
+     */
     fun play(
         startUri: String? = null,
         scope: PlayScope = PlayScope.AUTO,
         sort: SongSort = SongSort.AZ,
-        folder: String? = null
+        folder: String? = null,
+        playlistId: Long? = null
     ) {
         if (startUri == null) {
             setMode(LoopMode.SHUFFLE)
         } else if (PlaybackSettings.loop.value == LoopMode.SHUFFLE) {
             setMode(LoopMode.ALL)
         }
-        player.playQuery(_query.value, startUri, scope, sort = sort, folder = folder) { count, startedVideo ->
+        // A playlist plays only its own songs, so the search box doesn't apply
+        val search = if (playlistId != null) "" else _query.value
+        player.playQuery(
+            search, startUri, scope,
+            sort = sort, folder = folder, playlistId = playlistId
+        ) { count, startedVideo ->
             _message.value = when {
                 count < 0 -> "Player is still starting, try again in a moment"
                 count == 0 -> "Nothing to play here"
@@ -581,6 +671,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                     _feed.value = _feed.value.filter { it.uri != request.item.uri }
                     val now = playerState.value
                     if (now.uri == request.item.uri && !now.isShort) player.next()
+                    refreshCleanup()
+
                 }
 
                 is TrashManyRequest -> {
@@ -645,6 +737,36 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             },
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    // ----- Smart clean-up -----
+
+    private val _cleanup = MutableStateFlow(CleanupState())
+    val cleanup: StateFlow<CleanupState> = _cleanup.asStateFlow()
+
+    init {
+        // Look again whenever the library changes (after a scan)
+        viewModelScope.launch { repo.count.collect { refreshCleanup() } }
+    }
+
+    fun refreshCleanup() {
+        viewModelScope.launch {
+            _cleanup.value = withContext(Dispatchers.IO) {
+                repo.buildCleanup(Prefs.trackingSince(appContext))
+            }
+        }
+    }
+
+    /** Keep: off both lists at once, and left alone for six months. */
+    fun keepSongs(uris: List<String>) {
+        if (uris.isEmpty()) return
+        _cleanup.value = _cleanup.value.without(uris.toSet())
+        viewModelScope.launch { repo.keepSongs(uris) }
+    }
+
+    /** Moves songs to the trash. Android asks the user once for all of them. */
+    fun trashSongs(items: List<MediaItemEntity>) {
+        if (items.isNotEmpty()) _fileRequests.tryEmit(TrashManyRequest(items))
     }
 
     fun playNext(item: MediaItemEntity) = player.enqueue(item.uri, atFront = true)

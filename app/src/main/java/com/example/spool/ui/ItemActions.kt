@@ -3,6 +3,7 @@ package com.example.spool.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,13 +57,21 @@ import androidx.compose.material.icons.filled.Audiotrack
  * A ⋮ button. Everything: Favorite, Share, Rename, Delete (to the trash). Songs: Play next,
  * Add to queue. Videos: Move to… (music video, movie, TV show, short).
  */
+/** An extra entry at the top of a ⋮ menu. A playlist uses these for Move up, Move down, Remove. */
+data class MenuAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
+/**
+ * A ⋮ button. Everything: Favorite, Share, Rename, Delete (to the trash). Songs: Play next,
+ * Add to queue, Add to playlist. Videos: Move to…, Convert to audio.
+ */
 @Composable
 fun ItemMenuButton(
     item: MediaItemEntity,
     vm: MusicViewModel,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    compact: Boolean = false
+    compact: Boolean = false,
+    extraActions: List<MenuAction> = emptyList()
 ) {
     val context = LocalContext.current
     val favorites by vm.favorites.collectAsState()
@@ -71,6 +80,7 @@ fun ItemMenuButton(
     var expanded by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var addingToPlaylist by remember { mutableStateOf(false) }
 
     Box(modifier) {
         IconButton(
@@ -98,6 +108,19 @@ fun ItemMenuButton(
             shadowElevation = 12.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
+            if (extraActions.isNotEmpty()) {
+                extraActions.forEach { action ->
+                    MenuRow(action.label, action.icon) {
+                        expanded = false
+                        action.onClick()
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+
             MenuRow(
                 text = if (isFavorite) "Remove from favorites" else "Add to favorites",
                 icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
@@ -114,6 +137,12 @@ fun ItemMenuButton(
                 MenuRow("Add to queue", Icons.Filled.Add) {
                     expanded = false
                     vm.addToQueue(item)
+                }
+                if (item.kind == MediaClassifier.SONG) {
+                    MenuRow("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd) {
+                        expanded = false
+                        addingToPlaylist = true
+                    }
                 }
             } else {
                 MenuRow("Move to…", Icons.Filled.SwapHoriz) {
@@ -153,6 +182,7 @@ fun ItemMenuButton(
     }
 
     if (renaming) RenameDialog(item, vm) { renaming = false }
+    if (addingToPlaylist) AddToPlaylistDialog(item, vm) { addingToPlaylist = false }
     if (moving) {
         MoveDialog(
             item = item,

@@ -22,5 +22,6 @@ class MusicApp : Application() {
         CrashLogger.install(this)
         AudioFx.load(this)
         PlaybackSettings.loop.value = Prefs.loopMode(this)
+        Prefs.trackingSince(this) // starts the clock for cleanup suggestions
     }
 }
