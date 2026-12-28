@@ -51,6 +51,8 @@ import com.example.spool.data.ResumeVideo
 import com.example.spool.domain.Series
 import com.example.spool.domain.SeriesIndex
 import android.net.Uri
+import com.example.spool.data.MediaCutter
+import com.example.spool.domain.CutRange
 import android.provider.OpenableColumns
 import com.example.spool.data.SubtitleFile
 import com.example.spool.domain.SubtitleFormats
@@ -101,6 +103,14 @@ sealed interface ConversionState {
     data class Done(val fileName: String) : ConversionState
     data class Failed(val reason: String) : ConversionState
 }
+
+sealed interface CutState {
+    data object Idle : CutState
+    data class Running(val progress: Float) : CutState
+    data class Done(val fileName: String, val isVideo: Boolean) : CutState
+    data class Failed(val reason: String) : CutState
+}
+
 private const val DAY_MS = 24L * 60 * 60 * 1000
 private const val MAX_LYRICS_BYTES = 500_000
 
@@ -875,6 +885,56 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissCrashReport() {
         CrashLogger.clear(appContext)
         _crashReport.value = null
+    }
+
+    // ----- Cut / trim -----
+
+    private val _cutTarget = MutableStateFlow<MediaItemEntity?>(null)
+    val cutTarget: StateFlow<MediaItemEntity?> = _cutTarget.asStateFlow()
+
+    private val _cutState = MutableStateFlow<CutState>(CutState.Idle)
+    val cutState: StateFlow<CutState> = _cutState.asStateFlow()
+    private var cutJob: Job? = null
+
+    /** Opens the editor. Anything playing is paused. */
+    fun openCutter(item: MediaItemEntity) {
+        player.pause()
+        _cutState.value = CutState.Idle
+        _cutTarget.value = item
+    }
+
+    fun closeCutter() {
+        cutJob?.cancel()
+        _cutState.value = CutState.Idle
+        _cutTarget.value = null
+    }
+
+    fun dismissCutResult() {
+        _cutState.value = CutState.Idle
+    }
+
+    fun cancelCut() {
+        cutJob?.cancel()
+        _cutState.value = CutState.Idle
+    }
+
+    fun startCut(item: MediaItemEntity, pieces: List<CutRange>, durationMs: Long) {
+        if (_cutState.value is CutState.Running) return
+        _cutState.value = CutState.Running(0f)
+        cutJob = viewModelScope.launch {
+            val result = MediaCutter(appContext).cut(item, pieces, durationMs) { progress ->
+                if (_cutState.value is CutState.Running) {
+                    _cutState.value = CutState.Running(progress.coerceIn(0f, 1f))
+                }
+            }
+            when (result) {
+                is ConversionResult.Done -> {
+                    _cutState.value = CutState.Done(result.fileName, item.isVideo)
+                    rescan() // the new file appears in the library
+                }
+                is ConversionResult.Failed -> _cutState.value = CutState.Failed(result.reason)
+            }
+        }
     }
 
 

@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import com.example.spool.ui.CutScreen
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -309,6 +310,8 @@ fun SpoolRoot(
     val lastSong by vm.lastSong.collectAsState()
     val lastVideo by vm.lastVideo.collectAsState()
     val conversion by vm.conversion.collectAsState()
+    val cutTarget by vm.cutTarget.collectAsState()
+    val cutting = cutTarget
     val landscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val context = LocalContext.current
@@ -455,6 +458,7 @@ fun SpoolRoot(
     LaunchedEffect(playerState.uri, destination) { miniVisible = true }
 
     when {
+        cutting != null -> CutScreen(vm, cutting)
         shortsOpen -> ShortsFeedScreen(
             feed = feed,
             startUri = feedStart,

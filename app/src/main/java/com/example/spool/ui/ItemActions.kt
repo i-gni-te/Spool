@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -153,6 +154,11 @@ fun ItemMenuButton(
                     expanded = false
                     vm.askConvert(item)
                 }
+            }
+
+            MenuRow("Cut / trim", Icons.Filled.ContentCut) {
+                expanded = false
+                vm.openCutter(item)
             }
 
             MenuRow("Share", Icons.Filled.Share) {
